@@ -203,6 +203,8 @@ fn review_data(id: &PackageId, r: &InstallReview, only_added: bool) -> ReviewDat
         ],
         approval: Some(PermissionApproval { pkgver: r.pkgver.clone(), permissions: r.permissions.clone() }),
         needs_passphrase: r.needs_passphrase,
+        first_install: r.first_install,
+        data_drive_present: r.data_drive_present,
     }
 }
 
@@ -265,6 +267,7 @@ pub fn start_install(
     id: &PackageId,
     approval: Option<&PermissionApproval>,
     passphrase: Option<&Secret>,
+    data_drive: Option<bool>,
 ) -> Result<InstallSnapshot, String> {
     let approval = approval.ok_or("Review what the package asks for first.")?.clone();
     let request = Request::InstallPackage {
@@ -272,6 +275,7 @@ pub fn start_install(
         package: id.name.clone(),
         approval,
         passphrase: passphrase.map(api),
+        data_drive,
     };
     match text(b.ask(request))? {
         Response::InstallReport(report) => Ok(snapshot(id, report)),
@@ -1151,6 +1155,7 @@ mod tests {
             encrypted_storage: true,
             needs_passphrase: true,
             bundle: None,
+            data_drive_present: false,
         }
     }
 

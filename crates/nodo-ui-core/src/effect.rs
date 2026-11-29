@@ -28,7 +28,12 @@ pub enum Effect {
     OpenService(String),
     LoadDetail(PackageId),
     CheckInstall(PackageId),
-    StartInstall { id: PackageId, approval: Option<nodo_api::PermissionApproval>, passphrase: Option<Secret> },
+    StartInstall {
+        id: PackageId,
+        approval: Option<nodo_api::PermissionApproval>,
+        passphrase: Option<Secret>,
+        data_drive: Option<bool>,
+    },
     PollInstall,
     CancelInstall,
     ProbeFeed(String),
@@ -136,6 +141,8 @@ pub enum Effect {
     LoadOwnerPage { package: String, passphrase: Secret },
     /// Turns the web GUI on or off. Only the main socket takes it.
     SetWebGui(bool),
+    /// Keeps an app's data on the data drive (`true`) or the system disk (`false`).
+    UseDataDrive { package: String, enabled: bool },
 }
 
 impl Effect {
@@ -157,7 +164,8 @@ impl Effect {
             | Effect::InspectBackup { .. }
             | Effect::RestoreBackup { .. }
             | Effect::InspectRestore { .. }
-            | Effect::RunRestore { .. } => true,
+            | Effect::RunRestore { .. }
+            | Effect::UseDataDrive { .. } => true,
             Effect::Drive(action) => matches!(action, DriveAction::ReadOnlyCheck | DriveAction::Repair),
             Effect::SetExposure { after, .. } => *after == ExposureAfter::WentPublic,
             // What runs once the names are saved counts too.

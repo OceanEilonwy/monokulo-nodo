@@ -88,6 +88,9 @@ pub struct ServiceStatus {
     /// How long a running service has been up, in seconds, when the supervisor reports it. The
     /// interface words it, so `detail` does not repeat it.
     pub uptime_secs: Option<u64>,
+    /// Whether this package keeps its data (or encrypted volume) on the data drive.
+    #[serde(default)]
+    pub data_drive: bool,
 }
 
 /// Exposures are independent, so a site can use any combination.
@@ -955,7 +958,8 @@ pub enum Request {
         approved: bool,
     },
     /// Keeps a package's data on the data drive. For encrypted storage this is where its volume
-    /// file goes. Only before the package is installed, since nothing is moved.
+    /// file goes. Before install this records the choice; after install it migrates the package's
+    /// data or volume between the system disk and the data drive.
     UseDataDrive {
         package: String,
         enabled: bool,
@@ -1000,6 +1004,10 @@ pub enum Request {
         package: String,
         approval: PermissionApproval,
         passphrase: Option<Secret>,
+        /// Whether to keep the package's data on the data drive on a first install. `None`
+        /// defaults to the data drive when one is connected.
+        #[serde(default)]
+        data_drive: Option<bool>,
     },
     /// Removes an app installed from a feed: stops it and removes its files, manifest and the
     /// record that it is installed. Its data volumes stay on the drive, so installing it again
@@ -1608,6 +1616,7 @@ mod tests {
                     permissions: vec![],
                 },
                 passphrase: Some(Secret::new("hunter2")),
+                data_drive: None,
             },
             Request::CreateBackup {
                 device_passphrase: Some(Secret::new("hunter2")),

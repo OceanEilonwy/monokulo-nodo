@@ -223,26 +223,176 @@ impl<S: System> Helper<S> {
 
     pub(crate) fn use_data_drive(&self, id: &str, enabled: bool) -> Result<Response, ApiError> {
         let package = self.package(id)?;
-        if self.paths.drive.is_none() {
-            return Err(failed("this device has no data drive"));
-        }
-        let _guard = lock(&self.service_lock);
-        if self.sys.exists(&self.paths.installed.join(package.id())) {
+        if package.profile == nodo_gen::Profile::System {
             return Err(failed(format!(
-                "{id} is already installed, and its data is not moved. Choose this before installing it"
+                "{id} is part of the base system and cannot be moved here"
             )));
         }
-        let mut bindings = self.load_bindings()?;
-        let changed = if enabled {
-            bindings.data_drive.insert(id.to_owned())
-        } else {
-            bindings.data_drive.remove(id)
+        let Some(drive) = self.paths.drive.clone() else {
+            return Err(failed("this device has no data drive"));
         };
-        if changed {
-            let write = self.bindings_write(&bindings)?;
-            write.apply(&self.sys)?;
+        let installed = self.sys.exists(&self.paths.installed.join(package.id()));
+        if !installed {
+            let _guard = lock(&self.service_lock);
+            let mut bindings = self.load_bindings()?;
+            let changed = if enabled {
+                bindings.data_drive.insert(id.to_owned())
+            } else {
+                bindings.data_drive.remove(id)
+            };
+            if changed {
+                let write = self.bindings_write(&bindings)?;
+                write.apply(&self.sys)?;
+            }
+            return Ok(Response::Ok);
+        }
+
+        if !self.sys.is_mounted(&drive.mount_point) {
+            return Err(failed(
+                "the data drive is not mounted. Connect the data drive, then try again.",
+            ));
+        }
+        let _work = lock(&self.manage.work);
+        let _guard = lock(&self.service_lock);
+        let mut bindings = self.load_bindings()?;
+        let currently_on_drive = bindings.data_drive.contains(id);
+        if currently_on_drive == enabled {
+            return Ok(Response::Ok);
+        }
+
+        let was_running = self
+            .sys
+            .sv_status(id)
+            .is_ok_and(|text| matches!(crate::service::parse_sv_status(&text), crate::service::SvStatus::Running { .. }));
+        if was_running {
+            self.sys
+                .sv(crate::system::SvAction::ForceStop, id, Self::stop_wait(&package))?;
+        }
+
+        let migrate_result = if package.manifest.storage.encrypted {
+            self.migrate_encrypted_volume(&package, &drive.mount_point, enabled)
+        } else {
+            self.migrate_unencrypted_data(&package, &drive.mount_point, enabled)
+        };
+        if let Err(err) = migrate_result {
+            if was_running {
+                let _ = self
+                    .sys
+                    .sv(crate::system::SvAction::Start, id, Self::stop_wait(&package));
+            }
+            return Err(err);
+        }
+
+        if enabled {
+            bindings.data_drive.insert(id.to_owned());
+        } else {
+            bindings.data_drive.remove(id);
+        }
+        self.bindings_write(&bindings)?.apply(&self.sys)?;
+
+        let (packages, _) = self.packages()?;
+        let inputs = self.with_settings(&packages, |ctx| self.settings.service(ctx, &package))?;
+        if let Some(artifacts) = self.service_artifacts(&package, &inputs)? {
+            self.write_service(id, &artifacts)?;
+        }
+
+        if was_running {
+            self.sys
+                .sv(crate::system::SvAction::Start, id, Self::stop_wait(&package))?;
         }
         Ok(Response::Ok)
+    }
+
+    fn migrate_unencrypted_data(
+        &self,
+        package: &crate::catalog::Package,
+        mount_point: &Path,
+        to_drive: bool,
+    ) -> Result<(), ApiError> {
+        let id = package.id();
+        let layout = package.layout()?;
+        let sys_dir = Path::new(&layout.data_dir);
+        let drive_dir = mount_point.join(id);
+        let (from_dir, to_dir) = if to_drive {
+            (sys_dir, drive_dir.as_path())
+        } else {
+            (drive_dir.as_path(), sys_dir)
+        };
+        if !self.sys.exists(from_dir) {
+            return Ok(());
+        }
+        if self.sys.exists(to_dir) {
+            let entries = self.sys.list_dir(to_dir)?;
+            if !entries.is_empty() {
+                return Err(failed(format!(
+                    "{} already exists and is not empty; refusing to overwrite it",
+                    to_dir.display()
+                )));
+            }
+            self.manage.packages.remove_tree(to_dir).map_err(failed)?;
+        }
+        let needed = self.manage.packages.tree_size(from_dir);
+        let check_path = to_dir.parent().unwrap_or(Path::new("/"));
+        let free = self.manage.packages.free_bytes(check_path);
+        if needed > free {
+            return Err(failed(format!(
+                "not enough free space at {} to move {id}'s data",
+                check_path.display()
+            )));
+        }
+        let user = nodo_gen::service_user(id).map_err(|e| failed(e.to_string()))?;
+        self.manage
+            .packages
+            .copy_tree(from_dir, to_dir, None)
+            .map_err(failed)?;
+        self.sys.set_owner(to_dir, &user, 0o750)?;
+        self.manage.packages.remove_tree(from_dir).map_err(failed)?;
+        Ok(())
+    }
+
+    fn migrate_encrypted_volume(
+        &self,
+        package: &crate::catalog::Package,
+        mount_point: &Path,
+        to_drive: bool,
+    ) -> Result<(), ApiError> {
+        let id = package.id();
+        let vol_mount = nodo_gen::volume_mount(id).map_err(|e| failed(e.to_string()))?;
+        if self.sys.is_mounted(Path::new(&vol_mount)) {
+            return Err(failed(format!(
+                "restart or lock the Nodo before moving {id}'s encrypted volume, since re-opening it requires the device passphrase"
+            )));
+        }
+        let name = format!("{id}.luks");
+        let sys_file = self.paths.volumes.join(&name);
+        let drive_file = mount_point.join(".nodo-volumes").join(&name);
+        let (from_file, to_file) = if to_drive {
+            (sys_file.as_path(), drive_file.as_path())
+        } else {
+            (drive_file.as_path(), sys_file.as_path())
+        };
+        if !self.sys.exists(from_file) {
+            return Ok(());
+        }
+        if self.sys.exists(to_file) {
+            return Err(failed(format!(
+                "{} already exists; refusing to overwrite it",
+                to_file.display()
+            )));
+        }
+        let needed = self.sys.file_size(from_file).unwrap_or(0);
+        let parent = to_file.parent().unwrap_or(Path::new("/"));
+        self.sys.ensure_dir(parent, 0o700, None)?;
+        let (_, free) = self.sys.fs_usage(parent).unwrap_or((0, u64::MAX));
+        if needed > free {
+            return Err(failed(format!(
+                "not enough free space at {} to move {id}'s encrypted volume",
+                parent.display()
+            )));
+        }
+        self.sys.copy_file(from_file, to_file, STORE_FILE)?;
+        self.sys.remove_file(from_file)?;
+        Ok(())
     }
 }
 
@@ -398,7 +548,7 @@ mod tests {
     }
 
     #[test]
-    fn the_data_drive_is_chosen_before_install_only() {
+    fn the_data_drive_can_be_changed_before_and_after_install() {
         let h = setup();
         call(
             &h,
@@ -413,15 +563,55 @@ mod tests {
             Some(Path::new("/media/monero"))
         );
         h.sys.put("/s/installed/shop", b"");
-        assert!(call(
+        h.sys.set_mounted("/media/monero");
+        call(
             &h,
             Request::UseDataDrive {
                 package: "shop".into(),
                 enabled: false,
             },
         )
-        .is_err());
-        assert!(h.load_bindings().unwrap().data_drive.contains("shop"));
+        .unwrap();
+        assert!(!h.load_bindings().unwrap().data_drive.contains("shop"));
+    }
+
+    #[test]
+    fn an_encrypted_volume_migrates_between_system_disk_and_data_drive() {
+        let h = setup();
+        h.sys.put(
+            "/m/app/vault.toml",
+            b"api_version = 1\nid = \"vault\"\nversion = \"1\"\nexec = [\"bin/v\"]\n[storage]\nencrypted = true\n",
+        );
+        h.sys.put("/s/installed/vault", b"");
+        h.sys.put("/v/vault.luks", b"ciphertext");
+        h.sys.set_mounted("/media/monero");
+
+        call(
+            &h,
+            Request::UseDataDrive {
+                package: "vault".into(),
+                enabled: true,
+            },
+        )
+        .unwrap();
+        assert!(h.load_bindings().unwrap().data_drive.contains("vault"));
+        assert!(h.sys.get("/v/vault.luks").is_none());
+        assert_eq!(
+            h.sys.get("/media/monero/.nodo-volumes/vault.luks").unwrap(),
+            b"ciphertext"
+        );
+
+        call(
+            &h,
+            Request::UseDataDrive {
+                package: "vault".into(),
+                enabled: false,
+            },
+        )
+        .unwrap();
+        assert!(!h.load_bindings().unwrap().data_drive.contains("vault"));
+        assert!(h.sys.get("/media/monero/.nodo-volumes/vault.luks").is_none());
+        assert_eq!(h.sys.get("/v/vault.luks").unwrap(), b"ciphertext");
     }
 
     #[test]

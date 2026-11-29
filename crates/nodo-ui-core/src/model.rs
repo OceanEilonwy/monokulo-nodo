@@ -127,6 +127,10 @@ pub struct ReviewData {
     pub approval: Option<nodo_api::PermissionApproval>,
     /// Its encrypted storage is new, so confirming asks for the device passphrase.
     pub needs_passphrase: bool,
+    /// Whether this is a first install (not an update or reinstall).
+    pub first_install: bool,
+    /// Whether the device's data drive is connected and mounted.
+    pub data_drive_present: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1089,6 +1093,7 @@ pub trait ScreenData {
         id: &PackageId,
         approval: Option<&nodo_api::PermissionApproval>,
         passphrase: Option<&Secret>,
+        data_drive: Option<bool>,
     ) -> Result<InstallSnapshot, String>;
     /// `None` unless [`Capabilities::install_progress`].
     fn poll_install(&mut self) -> Option<InstallSnapshot>;

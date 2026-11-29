@@ -43,6 +43,7 @@ pub fn router(state: AppState) -> Router {
         .route("/apps/{name}/toggle", post(apps::toggle))
         .route("/apps/{name}/update", post(apps::update))
         .route("/apps/{name}/remove", post(apps::remove))
+        .route("/apps/{name}/data-drive", post(apps::data_drive))
         .route("/apps/{name}/settings", get(settings::show).post(settings::act))
         .route("/apps/{name}/settings/field/{key}", post(settings::change))
         .route("/apps/{name}/settings/reference", get(settings::reference))

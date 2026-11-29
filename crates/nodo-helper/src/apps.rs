@@ -228,6 +228,11 @@ impl<S: System> Helper<S> {
             .unwrap_or(&pkgver)
             .to_owned();
         self.remember_bundle(feed, package, &reviewed_version, bundle);
+        let data_drive_present = self
+            .paths
+            .drive
+            .as_ref()
+            .is_some_and(|d| self.sys.is_mounted(&d.mount_point));
         let review = InstallReview {
             feed: feed.to_owned(),
             package: package.to_owned(),
@@ -238,6 +243,7 @@ impl<S: System> Helper<S> {
             encrypted_storage: encrypted,
             needs_passphrase: encrypted && !self.sys.exists(&self.volume_location(package)?.file),
             bundle,
+            data_drive_present,
         };
         Ok(Ok((review, *manifest)))
     }
@@ -273,18 +279,23 @@ impl<S: System> Helper<S> {
         package: &str,
         approval: &PermissionApproval,
         passphrase: Option<&Secret>,
+        data_drive: Option<bool>,
     ) -> Result<Response, ApiError> {
         nodo_gen::validate::package_id(package)
             .map_err(|_| ApiError::NotFound("invalid package id".to_owned()))?;
         self.refuse_base_id(package)?;
         let _work = lock(&self.manage.work);
-        self.install_from_feed_locked(
-            feed,
-            package,
-            approval,
-            passphrase,
-            &InstallExtras::default(),
-        )
+        let data_drive = data_drive.unwrap_or_else(|| {
+            self.paths
+                .drive
+                .as_ref()
+                .is_some_and(|d| self.sys.is_mounted(&d.mount_point))
+        });
+        let extras = InstallExtras {
+            data_drive,
+            ..InstallExtras::default()
+        };
+        self.install_from_feed_locked(feed, package, approval, passphrase, &extras)
     }
 
     /// The install itself, for a caller holding the work lock: one package, or one package of a

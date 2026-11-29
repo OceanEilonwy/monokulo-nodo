@@ -20,7 +20,7 @@ use nodo_ui_core::screen::Tab;
 use nodo_ui_core::Outcome;
 use serde::Deserialize;
 
-use super::{document_page, PassForm};
+use super::document_page;
 use crate::glue::typed_secret;
 use nodo_ui_core::words::status_word;
 use nodo_ui_core::words::empty_catalog_line;
@@ -248,6 +248,24 @@ pub fn review_page(review: &Review) -> Page {
             @for line in &data.guarantees { p.dim { (line) } }
             @if !is_update { p { a href=(format!("{}/doc/files", dest::offer(id))) { "The files it installs" } } }
             form.stack method="post" action=(here) {
+                @if !is_update && data.first_install {
+                    div.setting {
+                        @if !data.data_drive_present {
+                            p.dim { "No data drive is connected, so its data stays on the Nodo's own disk." }
+                        } @else {
+                            p {
+                                "Keeps its data on "
+                                strong { @if review.data_drive { "the data drive" } @else { "the Nodo's own disk" } }
+                                "."
+                            }
+                            div.actions {
+                                button.btn.link type="submit" name="do" value="drive" {
+                                    @if review.data_drive { "Use the Nodo's own disk" } @else { "Use the data drive" }
+                                }
+                            }
+                        }
+                    }
+                }
                 @if review.needs_passphrase() {
                     (layout::passphrase("review-passphrase", "Device passphrase", None, false))
                     p.dim.small { "Its locked storage is made now and opens with your device passphrase." }
@@ -283,13 +301,20 @@ pub async fn review(ctx: Ctx, Path((feed, package)): Path<(String, String)>) -> 
 ///
 /// A refusal (the passphrase is needed and was not typed) is answered at once. Otherwise the
 /// install starts as a job: with the helper it is one request that answers when it is over.
-pub async fn approve(ctx: Ctx, Path((feed, package)): Path<(String, String)>, Form(form): Form<PassForm>) -> Response {
+pub async fn approve(ctx: Ctx, Path((feed, package)): Path<(String, String)>, Form(form): Form<Vec<(String, String)>>) -> Response {
     let id = PackageId::new(&feed, &package);
     let here = format!("{}/review", dest::offer(&id));
-    let Some(review) = kept_review(&ctx, &id) else {
+    let Some(mut review) = kept_review(&ctx, &id) else {
         return crate::ctx::go_to(ctx.htmx, &dest::offer(&id));
     };
-    let mut typed = typed_secret(form.passphrase.expose());
+    let action = form.iter().find(|(key, _)| key == "do").map(|(_, value)| value.as_str()).unwrap_or_default();
+    if action == "drive" {
+        review.toggle_drive();
+        ctx.session.inner().stash.review = Some(review.clone());
+        return ctx.page(review_page(&review));
+    }
+    let passphrase = form.iter().find(|(key, _)| key == "passphrase").map(|(_, value)| value.as_str()).unwrap_or_default();
+    let mut typed = typed_secret(passphrase);
     // An install's approval reads nothing from the device's state; only an update's does.
     let step = review.approve(review.needs_passphrase().then_some(&mut typed), &Snapshot::default());
     if step.effects().is_empty() {

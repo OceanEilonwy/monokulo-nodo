@@ -94,6 +94,18 @@ pub fn execute_effect<T: Backend + ScreenData + ?Sized>(backend: &mut T, effect:
             };
             vec![Outcome::WebGuiSet { enabled, result }, refresh(backend)]
         }
+        Effect::UseDataDrive { package, enabled } => {
+            let mut events = Vec::new();
+            match backend.call(Request::UseDataDrive { package: package.clone(), enabled }) {
+                Ok(_) => {
+                    let where_now = if enabled { "the data drive" } else { "the system disk" };
+                    events.push(Outcome::Info(format!("{package}'s data is now on {where_now}.")));
+                }
+                Err(error) => events.push(Outcome::Failed(error.to_string())),
+            }
+            events.push(refresh(backend));
+            events
+        }
         Effect::Refresh => vec![refresh(backend)],
         Effect::Start(id) => service_command(backend, Request::StartService { id }),
         Effect::Stop(id) => service_command(backend, Request::StopService { id }),
@@ -121,15 +133,17 @@ pub fn execute_effect<T: Backend + ScreenData + ?Sized>(backend: &mut T, effect:
         },
         Effect::LoadDetail(id) => vec![Outcome::DetailLoaded(backend.package_detail(&id))],
         Effect::CheckInstall(id) => vec![Outcome::GateLoaded(backend.install_gate(&id))],
-        Effect::StartInstall { id, approval, passphrase } => match backend.start_install(&id, approval.as_ref(), passphrase.as_ref()) {
-            Ok(snapshot) => vec![Outcome::InstallProgress(Some(snapshot))],
-            // As an outcome, so the install page that is already showing ends with the reason.
-            Err(text) => {
-                let mut snapshot = InstallSnapshot::starting(&id, "");
-                snapshot.outcome = InstallOutcome::Failed(text);
-                vec![Outcome::InstallProgress(Some(snapshot))]
+        Effect::StartInstall { id, approval, passphrase, data_drive } => {
+            match backend.start_install(&id, approval.as_ref(), passphrase.as_ref(), data_drive) {
+                Ok(snapshot) => vec![Outcome::InstallProgress(Some(snapshot))],
+                // As an outcome, so the install page that is already showing ends with the reason.
+                Err(text) => {
+                    let mut snapshot = InstallSnapshot::starting(&id, "");
+                    snapshot.outcome = InstallOutcome::Failed(text);
+                    vec![Outcome::InstallProgress(Some(snapshot))]
+                }
             }
-        },
+        }
         Effect::PollInstall => vec![Outcome::InstallProgress(backend.poll_install())],
         Effect::CancelInstall => vec![Outcome::InstallProgress(backend.cancel_install()), refresh(backend)],
         Effect::ProbeFeed(address) => vec![Outcome::FeedProbed(backend.probe_feed(&address))],

@@ -21,7 +21,7 @@ use nodo_ui_core::screen::Tab;
 
 use nodo_ui_core::words::open_url;
 use nodo_ui_core::words::{app_state, counted, hosting_summary, log_summary, tagline};
-use crate::ctx::{Ctx, Out};
+use crate::ctx::{Ctx, JobSpec, Out};
 use crate::dest;
 use crate::layout::{self, Page, Sub};
 use crate::pages::updates;
@@ -189,6 +189,19 @@ fn app_page(snapshot: &Snapshot, name: &str) -> Page {
                             }
                         }
                     }
+                    @if !page.is_system(snapshot) {
+                        @let on_drive = page.on_data_drive(snapshot);
+                        tr {
+                            td { "Storage" }
+                            td {
+                                @if on_drive { "Data drive" } @else { "System disk" }
+                                @if snapshot.overview.drive.is_none() {
+                                    " "
+                                    (layout::post(&format!("{here}/data-drive"), if on_drive { "Move to system disk" } else { "Move to data drive" }, "btn link"))
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -280,4 +293,16 @@ pub async fn update(ctx: Ctx, Path(name): Path<String>) -> Response {
 /// `POST /apps/{name}/remove`: asks first. Confirming removes the app (`pages::flow::confirm`).
 pub async fn remove(ctx: Ctx, Path(name): Path<String>) -> Response {
     ctx.respond(Reply::ask(AppPage::new(&name).ask_remove()), &dest::app(&name))
+}
+
+/// `POST /apps/{name}/data-drive`: moves the app's data between the system disk and the data drive.
+pub async fn data_drive(ctx: Ctx, Path(name): Path<String>) -> Response {
+    let here = dest::app(&name);
+    let spec = JobSpec::new(format!("Moving {name}'s data"), here).note(&["This can take a moment while its files are copied."]);
+    ctx.job(spec, move |work| {
+        let page = AppPage::new(&name);
+        let enabled = !page.on_data_drive(&work.snapshot);
+        work.run(page.set_data_drive(enabled), &mut no_flow)
+    })
+    .await
 }

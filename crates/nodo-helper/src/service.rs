@@ -115,6 +115,10 @@ impl<S: System> Helper<S> {
     /// says `run` for a service that has not actually started.
     fn status_of(&self, package: &Package) -> ServiceStatus {
         let (state, detail, uptime_secs) = self.state_of(package);
+        let data_drive = self
+            .load_bindings()
+            .map(|b| b.data_drive.contains(package.id()))
+            .unwrap_or(false);
         ServiceStatus {
             id: package.id().to_owned(),
             state,
@@ -122,6 +126,7 @@ impl<S: System> Helper<S> {
             roles: package.manifest.provides.clone(),
             origin: package.origin(self.feed_of(package.id())),
             uptime_secs,
+            data_drive,
         }
     }
 
@@ -167,6 +172,7 @@ impl<S: System> Helper<S> {
             roles: Vec::new(),
             origin: Origin::Feed(None),
             uptime_secs: None,
+            data_drive: false,
         }));
         statuses.sort_by(|a, b| a.id.cmp(&b.id));
         Ok(Response::Services(statuses))

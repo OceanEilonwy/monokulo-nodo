@@ -426,8 +426,11 @@ impl<S: System> Helper<S> {
     /// Keeps a package's data on the data drive, as `UseDataDrive` does, for a package whose
     /// manifest is not in place yet.
     pub(crate) fn choose_data_drive(&self, id: &str) -> Result<(), ApiError> {
-        if self.paths.drive.is_none() {
+        let Some(drive) = &self.paths.drive else {
             return Err(ApiError::Failed("this device has no data drive".to_owned()));
+        };
+        if !self.sys.is_mounted(&drive.mount_point) {
+            return Err(ApiError::Failed("the data drive is not mounted".to_owned()));
         }
         let _guard = lock(&self.service_lock);
         if self.sys.exists(&self.paths.installed.join(id)) {

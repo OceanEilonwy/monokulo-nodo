@@ -2216,8 +2216,8 @@ fn packages_default_to_auto_update_off() {
     let before = mock.auto_update.enabled_count();
     let id = PackageId::new("community", "node-exporter");
     let InstallGate::Review(review) = mock.install_gate(&id) else { panic!("node-exporter reaches review") };
-    assert!(mock.start_install(&id, None, None).is_err(), "nothing installs without the review's approval");
-    let done = mock.start_install(&id, review.approval.as_ref(), None).unwrap();
+    assert!(mock.start_install(&id, None, None, None).is_err(), "nothing installs without the review's approval");
+    let done = mock.start_install(&id, review.approval.as_ref(), None, None).unwrap();
     assert_eq!(done.outcome, InstallOutcome::Succeeded);
     let added = mock.auto_update.packages.iter().find(|entry| entry.name == "node-exporter").unwrap();
     assert!(!added.enabled);

@@ -584,8 +584,9 @@ impl ScreenData for HelperBackend {
         id: &PackageId,
         approval: Option<&nodo_api::PermissionApproval>,
         passphrase: Option<&Secret>,
+        data_drive: Option<bool>,
     ) -> Result<InstallSnapshot, String> {
-        crate::helper_manage::start_install(self, id, approval, passphrase)
+        crate::helper_manage::start_install(self, id, approval, passphrase, data_drive)
     }
 
     fn poll_install(&mut self) -> Option<InstallSnapshot> {

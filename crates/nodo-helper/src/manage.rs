@@ -188,7 +188,8 @@ impl<S: System> Helper<S> {
                 package,
                 approval,
                 passphrase,
-            } => self.install_from_feed(&feed, &package, &approval, passphrase.as_ref()),
+                data_drive,
+            } => self.install_from_feed(&feed, &package, &approval, passphrase.as_ref(), data_drive),
             Request::RemovePackage { package } => self.remove_package(&package),
             Request::ReviewBundle { feed, package } => self.review_bundle(&feed, &package),
             Request::InstallBundle {

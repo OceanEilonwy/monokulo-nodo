@@ -82,6 +82,7 @@ pub fn install(mock: &mut MockBackend) {
         roles: Vec::new(),
         origin: Origin::Feed(Some("community".to_owned())),
         uptime_secs: Some(600),
+        data_drive: false,
     });
     mock.catalog.push(PackageSummary {
         id: PackageId::new("community", ID),
@@ -124,6 +125,7 @@ pub fn crowded() -> MockBackend {
             roles: Vec::new(),
             origin: Origin::Feed(Some("community".to_owned())),
             uptime_secs: Some(3600 * n),
+            data_drive: false,
         });
         mock.catalog.push(PackageSummary {
             id: PackageId::new("community", &id),

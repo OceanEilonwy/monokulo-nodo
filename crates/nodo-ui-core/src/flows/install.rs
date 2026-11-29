@@ -100,11 +100,22 @@ pub enum ReviewPurpose {
 pub struct Review {
     pub data: ReviewData,
     pub purpose: ReviewPurpose,
+    /// Keep the app's data on the data drive on a first install. Defaults to `true` when one is
+    /// connected.
+    pub data_drive: bool,
 }
 
 impl Review {
     pub fn new(data: ReviewData, purpose: ReviewPurpose) -> Self {
-        Self { data, purpose }
+        let data_drive = purpose == ReviewPurpose::Install && data.first_install && data.data_drive_present;
+        Self { data, purpose, data_drive }
+    }
+
+    /// Switches whether the app's data goes on the data drive on a first install.
+    pub fn toggle_drive(&mut self) {
+        if self.purpose == ReviewPurpose::Install && self.data.first_install && self.data.data_drive_present {
+            self.data_drive = !self.data_drive;
+        }
     }
 
     /// The files the package installs, as a document.
@@ -139,9 +150,10 @@ impl Review {
                     _ => None,
                 };
                 let (id, approval) = (self.data.id.clone(), self.data.approval.clone());
+                let data_drive = self.data.first_install.then_some(self.data_drive);
                 Step::All(vec![
                     Step::Go(Dest::Installing(InstallSnapshot::starting(&id, &self.data.version))),
-                    Step::Run(vec![Effect::StartInstall { id, approval, passphrase }]),
+                    Step::Run(vec![Effect::StartInstall { id, approval, passphrase, data_drive }]),
                 ])
             }
             ReviewPurpose::Update { batch, pending_reviews, approvals } => {
@@ -377,7 +389,7 @@ mod tests {
         let Step::Go(Dest::Installing(starting)) = &steps[0] else { panic!("the install page opens at once") };
         assert_eq!((starting.outcome.clone(), starting.can_cancel), (InstallOutcome::InProgress, false));
         let Step::Run(effects) = &steps[1] else { panic!("{step:?}") };
-        let [Effect::StartInstall { id, approval, passphrase: None }] = &effects[..] else { panic!("{effects:?}") };
+        let [Effect::StartInstall { id, approval, passphrase: None, data_drive: Some(true) }] = &effects[..] else { panic!("{effects:?}") };
         assert_eq!((id, approval), (&review.data.id, &review.data.approval));
         assert!(approval.is_some(), "the helper installs only with the review's approval");
 

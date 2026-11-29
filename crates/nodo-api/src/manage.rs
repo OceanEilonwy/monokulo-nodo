@@ -82,6 +82,9 @@ pub struct InstallReview {
     /// The package heads a bundle of this many other apps: install it with
     /// [`crate::Request::ReviewBundle`] and [`crate::Request::InstallBundle`], which set them up too.
     pub bundle: Option<u32>,
+    /// Whether the device's data drive is connected and mounted.
+    #[serde(default)]
+    pub data_drive_present: bool,
 }
 
 /// One package of a bundle as its review found it.

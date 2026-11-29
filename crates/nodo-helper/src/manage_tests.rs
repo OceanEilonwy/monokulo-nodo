@@ -357,6 +357,7 @@ fn install(h: &Helper<FakeSystem>, approval: PermissionApproval) -> Result<Respo
             package: "demo".into(),
             approval,
             passphrase: None,
+            data_drive: None,
         },
     )
 }
@@ -1156,6 +1157,7 @@ mod encrypted_updates {
                 package: "demo".into(),
                 approval: approve(&r),
                 passphrase: Some(Secret::new(DEVICE)),
+                data_drive: None,
             },
         ) else {
             panic!()

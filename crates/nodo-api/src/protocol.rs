@@ -416,6 +416,7 @@ mod tests {
                 roles: vec!["monero-daemon".into()],
                 origin: Origin::System,
                 uptime_secs: Some(83166),
+                data_drive: false,
             }])),
             Ok(Response::RolledBack(Rollback {
                 stage: RollbackStage::HealthCheck,
@@ -781,6 +782,7 @@ mod tests {
                         encrypted_storage: true,
                         needs_passphrase: true,
                         bundle: None,
+                        data_drive_present: false,
                     },
                     installed: Some("0.9_1".into()),
                 }],

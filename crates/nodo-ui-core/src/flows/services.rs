@@ -152,6 +152,21 @@ impl AppPage {
         }
     }
 
+    /// Whether this app keeps its data on the data drive.
+    pub fn on_data_drive(&self, snapshot: &Snapshot) -> bool {
+        snapshot.services.iter().find(|svc| svc.id == self.name).is_some_and(|svc| svc.data_drive)
+    }
+
+    /// Whether this package is part of the base system rather than a feed-installed app.
+    pub fn is_system(&self, snapshot: &Snapshot) -> bool {
+        snapshot.services.iter().find(|svc| svc.id == self.name).is_some_and(|svc| svc.origin == nodo_api::Origin::System)
+    }
+
+    /// Moves the app's data between the system disk and the data drive.
+    pub fn set_data_drive(&self, enabled: bool) -> Step {
+        Step::Run(vec![Effect::UseDataDrive { package: self.name.clone(), enabled }])
+    }
+
     /// Removing asks first. Confirming removes the app and goes to the list of apps.
     pub fn ask_remove(&self) -> Question {
         ask_remove(&self.name)

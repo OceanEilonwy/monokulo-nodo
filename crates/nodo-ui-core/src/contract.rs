@@ -20,9 +20,9 @@ pub fn install(backend: &mut impl ScreenData, id: &PackageId) -> InstallSnapshot
         panic!("{} should reach a review", id.name);
     };
     assert!(review.approval.is_some(), "a review carries the approval an install quotes");
-    assert!(backend.start_install(id, None, None).is_err(), "an install without the review's approval is refused");
+    assert!(backend.start_install(id, None, None, None).is_err(), "an install without the review's approval is refused");
 
-    let mut snapshot = backend.start_install(id, review.approval.as_ref(), None).expect("the reviewed install starts");
+    let mut snapshot = backend.start_install(id, review.approval.as_ref(), None, None).expect("the reviewed install starts");
     assert_eq!(&snapshot.id, id);
     if caps.install_progress {
         assert_eq!(snapshot.outcome, InstallOutcome::InProgress, "with progress the install answers while it runs");

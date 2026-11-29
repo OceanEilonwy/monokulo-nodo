@@ -105,12 +105,14 @@ pub fn follow_up(args: &[String], first: &nodo_api::Response) -> Result<Option<R
             package: (*package).to_owned(),
             approval,
             passphrase: None,
+            data_drive: None,
         }),
         ["approve-install-encrypted", feed, package] => Some(Request::InstallPackage {
             feed: (*feed).to_owned(),
             package: (*package).to_owned(),
             approval,
             passphrase: Some(secret_line()?),
+            data_drive: None,
         }),
         ["apply-update-approved", package, to] => Some(Request::ApplyUpdates {
             updates: vec![nodo_api::UpdateApproval {
@@ -293,6 +295,7 @@ pub fn parse(args: &[String]) -> Result<Request, String> {
                 permissions: permissions.iter().map(|p| id(p)).collect(),
             },
             passphrase: None,
+            data_drive: None,
         },
         ["remove-pkg", package] => Request::RemovePackage { package: id(package) },
         ["updates"] => Request::ListUpdates,

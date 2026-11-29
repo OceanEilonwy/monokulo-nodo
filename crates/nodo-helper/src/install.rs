@@ -204,7 +204,7 @@ impl<S: System> Helper<S> {
         Ok(Response::Ok)
     }
 
-    fn write_service(&self, id: &str, artifacts: &Artifacts) -> Result<(), ApiError> {
+    pub(crate) fn write_service(&self, id: &str, artifacts: &Artifacts) -> Result<(), ApiError> {
         let pending = self.paths.nft_dir.join(format!("{id}.nft.pending"));
         self.sys
             .atomic_write(&pending, artifacts.nft.as_bytes(), CONFIG)?;

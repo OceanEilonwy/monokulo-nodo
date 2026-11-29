@@ -91,7 +91,10 @@ pub trait System: Send + Sync {
     fn mapper_active(&self, name: &str) -> bool;
     fn make_filesystem(&self, device: &Path) -> SysResult<()>;
     fn mount(&self, device: &Path, target: &Path) -> SysResult<()>;
+    fn unmount(&self, target: &Path) -> SysResult<()>;
     fn is_mounted(&self, path: &Path) -> bool;
+    /// Copies a regular file to `to` (possibly across filesystems), replacing `to` atomically.
+    fn copy_file(&self, from: &Path, to: &Path, options: WriteOptions) -> SysResult<()>;
 
     /// Creates `link` pointing at `target`. Fails if anything already exists at `link`.
     fn symlink(&self, target: &Path, link: &Path) -> SysResult<()>;

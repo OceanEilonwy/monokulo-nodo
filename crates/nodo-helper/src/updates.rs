@@ -1169,6 +1169,11 @@ impl<S: System> Helper<S> {
                 encrypted_storage: manifest.storage.encrypted,
                 needs_passphrase: candidate.grows,
                 bundle: manifest.bundle.as_ref().map(|b| b.members.len() as u32),
+                data_drive_present: self
+                    .paths
+                    .drive
+                    .as_ref()
+                    .is_some_and(|d| self.sys.is_mounted(&d.mount_point)),
             })),
             Ok(Reviewed::Blocked(reasons)) => Ok(crate::apps::blocked(package, &reasons)),
             Err(e) => crate::apps::refusal(package, &candidate.to, e),

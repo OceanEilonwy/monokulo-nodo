@@ -379,6 +379,12 @@ impl System for RealSystem {
         run("mount", cmd)
     }
 
+    fn unmount(&self, target: &Path) -> SysResult<()> {
+        let mut cmd = command("umount");
+        cmd.arg(target);
+        run("umount", cmd)
+    }
+
     fn is_mounted(&self, path: &Path) -> bool {
         let Some(path) = path.to_str() else {
             return false;
@@ -386,6 +392,40 @@ impl System for RealSystem {
         fs::read_to_string("/proc/self/mountinfo")
             .map(|info| mountinfo_contains(&info, path))
             .unwrap_or(false)
+    }
+
+    fn copy_file(&self, from: &Path, to: &Path, options: WriteOptions) -> SysResult<()> {
+        use std::os::unix::fs::PermissionsExt;
+        let parent = to
+            .parent()
+            .ok_or_else(|| SysError(format!("{}: no parent directory", to.display())))?;
+        let name = to
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| SysError(format!("{}: invalid file name", to.display())))?;
+        let tmp = parent.join(format!(".{name}.migrate.tmp"));
+        let mut src =
+            fs::File::open(from).map_err(|e| SysError(format!("{}: {e}", from.display())))?;
+        let copy_res = (|| -> std::io::Result<()> {
+            let mut dst = fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .open(&tmp)?;
+            std::io::copy(&mut src, &mut dst)?;
+            dst.set_permissions(fs::Permissions::from_mode(options.mode))?;
+            dst.sync_all()?;
+            Ok(())
+        })();
+        if let Err(e) = copy_res {
+            let _ = fs::remove_file(&tmp);
+            return Err(SysError(format!("{}: {e}", to.display())));
+        }
+        if let Err(e) = fs::rename(&tmp, to) {
+            let _ = fs::remove_file(&tmp);
+            return Err(SysError(format!("{}: {e}", to.display())));
+        }
+        Ok(())
     }
 
     fn symlink(&self, target: &Path, link: &Path) -> SysResult<()> {

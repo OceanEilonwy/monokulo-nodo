@@ -29,7 +29,7 @@ fn s(text: &str) -> String {
 
 fn service(id: &str, state: ServiceState, detail: &str) -> ServiceStatus {
     let origin = if id == "cuprated" { Origin::System } else { Origin::Feed(Some(s("community"))) };
-    ServiceStatus { id: s(id), state, detail: s(detail), roles: Vec::new(), origin, uptime_secs: None }
+    ServiceStatus { id: s(id), state, detail: s(detail), roles: Vec::new(), origin, uptime_secs: None, data_drive: false }
 }
 
 /// A running service that has been up for `secs`.
@@ -1200,6 +1200,7 @@ impl ScreenData for MockBackend {
         id: &PackageId,
         approval: Option<&nodo_api::PermissionApproval>,
         _passphrase: Option<&Secret>,
+        _data_drive: Option<bool>,
     ) -> Result<InstallSnapshot, String> {
         self.screen_gate().map_err(|refusal| refusal.to_string())?;
         let version = self
@@ -2050,6 +2051,8 @@ fn sample_review(id: &PackageId, version: &str) -> ReviewData {
         }),
         asks,
         needs_passphrase: false,
+        first_install: true,
+        data_drive_present: true,
     }
 }
 
@@ -2632,6 +2635,7 @@ fn member_review(package: &str, permissions: &[&str], encrypted: bool, bundle: O
         encrypted_storage: encrypted,
         needs_passphrase: encrypted,
         bundle,
+        data_drive_present: true,
     }
 }
 

@@ -413,8 +413,21 @@ impl System for FakeSystem {
         Ok(())
     }
 
+    fn unmount(&self, target: &Path) -> SysResult<()> {
+        self.record(format!("umount {}", text(target)))?;
+        self.state().mounted.remove(&text(target));
+        Ok(())
+    }
+
     fn is_mounted(&self, path: &Path) -> bool {
         self.state().mounted.contains(&text(path))
+    }
+
+    fn copy_file(&self, from: &Path, to: &Path, options: WriteOptions) -> SysResult<()> {
+        let bytes = self
+            .read_file(from)?
+            .ok_or_else(|| SysError(format!("{}: missing", text(from))))?;
+        self.atomic_write(to, &bytes, options)
     }
 
     fn symlink(&self, target: &Path, link: &Path) -> SysResult<()> {
