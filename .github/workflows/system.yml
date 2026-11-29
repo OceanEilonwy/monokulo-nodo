@@ -33,6 +33,7 @@ on:
       - scripts/_build-image-inner.sh
       - scripts/_build-packages-inner.sh
       - tests/inspect-t6n-*.sh
+      - versions.env
       - .github/workflows/system.yml
   schedule:
     - cron: "17 4 * * 1"

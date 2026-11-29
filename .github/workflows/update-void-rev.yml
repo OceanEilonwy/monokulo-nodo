@@ -1,0 +1,89 @@
+# Daily check for a newer void-packages commit whose recipes match Void's mirror. Opens a PR
+# updating VOID_PACKAGES_REV in versions.env, waits for CI checks to pass, and merges it.
+#
+# Note: PRs created with the default GITHUB_TOKEN do not trigger pull_request workflows (such as
+# system.yml). Set repository secret AUTO_UPDATE_TOKEN to a PAT with contents:write and
+# pull-requests:write so the PR triggers CI and can be merged automatically.
+name: update-void-rev
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: update-void-rev
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ secrets.AUTO_UPDATE_TOKEN || github.token }}
+          persist-credentials: true
+
+      - name: Find drift-free void-packages revision
+        run: scripts/update-void-rev.sh
+
+      - name: Check for changes
+        id: diff
+        run: |
+          if git diff --quiet versions.env; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            rev=$(sed -n 's/^VOID_PACKAGES_REV=//p' versions.env)
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "rev=$rev" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Open or update PR
+        if: steps.diff.outputs.changed == 'true'
+        id: pr
+        env:
+          GH_TOKEN: ${{ secrets.AUTO_UPDATE_TOKEN || github.token }}
+          NEW_REV: ${{ steps.diff.outputs.rev }}
+        run: |
+          branch=chore/void-packages-rev
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$branch"
+          git add versions.env
+          git commit -m "Pin void-packages to ${NEW_REV:0:12}"
+          git push --force origin "$branch"
+
+          pr_url=$(gh pr list --head "$branch" --state open --json url --jq '.[0].url')
+          if [ -z "$pr_url" ]; then
+            pr_url=$(gh pr create \
+              --base main \
+              --head "$branch" \
+              --title "Pin void-packages to ${NEW_REV:0:12}" \
+              --body "Automated daily update of \`VOID_PACKAGES_REV\` to \`$NEW_REV\` (verified drift-free against Void's mirror).")
+          fi
+          echo "url=$pr_url" >> "$GITHUB_OUTPUT"
+
+      - name: Wait for CI and merge
+        if: steps.diff.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.AUTO_UPDATE_TOKEN || github.token }}
+          PR_URL: ${{ steps.pr.outputs.url }}
+        run: |
+          count=0
+          for _ in $(seq 1 12); do
+            count=$(gh pr view "$PR_URL" --json statusCheckRollup --jq '.statusCheckRollup | length')
+            [ "$count" -gt 0 ] && break
+            sleep 5
+          done
+          if [ "$count" -eq 0 ]; then
+            echo "No CI checks were triggered on $PR_URL. Ensure AUTO_UPDATE_TOKEN secret is configured." >&2
+            exit 1
+          fi
+
+          gh pr checks "$PR_URL" --watch --fail-fast
+          gh pr merge "$PR_URL" --squash --delete-branch
