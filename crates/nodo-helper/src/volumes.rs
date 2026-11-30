@@ -353,6 +353,50 @@ impl<S: System> Helper<S> {
         })
     }
 
+    /// Verifies `passphrase`, unwraps the device key, and records it for volume unlocks.
+    fn unlock_device_key(&self, passphrase: &Secret) -> Result<DeviceKey, ApiError> {
+        let device_key: DeviceKey = {
+            let mut failures = lock(&self.failed_unlocks);
+            let file = self.read_keystore()?;
+            self.verify_passphrase(&mut failures, passphrase, &file)?
+        };
+        self.remember_device_key(&device_key);
+        Ok(device_key)
+    }
+
+    /// Whether installing `id` needs the device passphrase: either its encrypted volume does not
+    /// exist yet, or it exists and is currently locked.
+    pub(crate) fn needs_install_passphrase(
+        &self,
+        id: &str,
+        encrypted: bool,
+    ) -> Result<bool, ApiError> {
+        if !encrypted {
+            return Ok(false);
+        }
+        let volume = self.volume_location(id)?;
+        if !self.sys.exists(&volume.file) {
+            return Ok(true);
+        }
+        let mount = volume_mount(id).map_err(gen_failed)?;
+        Ok(!self.sys.is_mounted(Path::new(&mount)))
+    }
+
+    /// Opens and mounts an existing locked volume for `id` using `passphrase`.
+    pub(crate) fn open_existing_volume(
+        &self,
+        id: &str,
+        passphrase: &Secret,
+    ) -> Result<(), ApiError> {
+        validate::package_id(id).map_err(gen_failed)?;
+        service_user(id).map_err(gen_failed)?;
+        let device_key = self.unlock_device_key(passphrase)?;
+        self.open_volume(&device_key, id).map_err(ApiError::Failed)?;
+        let mount = volume_mount(id).map_err(gen_failed)?;
+        self.prepare_volume(id, Path::new(&mount))
+            .map_err(ApiError::Failed)
+    }
+
     /// Creates and mounts a new volume for a package. It takes the passphrase because the device
     /// key is never kept in memory after an unlock.
     pub fn create_volume(&self, id: &str, passphrase: &Secret, size: u64) -> Result<(), ApiError> {
@@ -362,12 +406,7 @@ impl<S: System> Helper<S> {
         let mount = volume_mount(id).map_err(gen_failed)?;
         let mount = Path::new(&mount);
         // Reachable from a client through installs, so it shares the unlock delay.
-        let device_key: DeviceKey = {
-            let mut failures = lock(&self.failed_unlocks);
-            let file = self.read_keystore()?;
-            self.verify_passphrase(&mut failures, passphrase, &file)?
-        };
-        self.remember_device_key(&device_key);
+        let device_key = self.unlock_device_key(passphrase)?;
         let key = keys::volume_key(&device_key, id);
         let location = self.volume_location(id)?;
         let file = location.file;

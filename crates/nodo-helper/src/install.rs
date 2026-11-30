@@ -109,15 +109,17 @@ impl<S: System> Helper<S> {
         let volume = self.volume_location(id)?;
         let encrypted = package.manifest.storage.encrypted;
         let needs_volume = encrypted && !self.sys.exists(&volume.file);
-        if needs_volume && passphrase.is_none() {
-            return Err(ApiError::Failed(format!(
-                "{id} keeps encrypted storage, so installing it needs the device passphrase"
-            )));
-        }
-        if encrypted && !needs_volume && self.is_locked(&package)? {
-            return Err(ApiError::Locked(format!(
-                "{id} keeps encrypted storage, which opens with the device passphrase"
-            )));
+        let locked = encrypted && !needs_volume && self.is_locked(&package)?;
+        if (needs_volume || locked) && passphrase.is_none() {
+            return Err(if needs_volume {
+                ApiError::Failed(format!(
+                    "{id} keeps encrypted storage, so installing it needs the device passphrase"
+                ))
+            } else {
+                ApiError::Locked(format!(
+                    "{id} keeps encrypted storage, which opens with the device passphrase"
+                ))
+            });
         }
         let marker = self.paths.installed.join(id);
         let service = self.paths.sv_dir.join(id);
@@ -166,10 +168,14 @@ impl<S: System> Helper<S> {
         if !self.sys.user_exists(&user) {
             self.sys.create_user(&user, Path::new(&layout.data_dir))?;
         }
-        if let (true, Some(passphrase)) = (needs_volume, passphrase) {
-            self.create_volume(id, passphrase, package.manifest.storage.volume_bytes())?;
-            // A new volume holds data in the layout this version declares.
-            self.set_data_layout(id, package.manifest.storage.layout())?;
+        if let Some(passphrase) = passphrase.filter(|_| needs_volume || locked) {
+            if needs_volume {
+                self.create_volume(id, passphrase, package.manifest.storage.volume_bytes())?;
+                // A new volume holds data in the layout this version declares.
+                self.set_data_layout(id, package.manifest.storage.layout())?;
+            } else {
+                self.open_existing_volume(id, passphrase)?;
+            }
         }
         self.write_service(id, &artifacts)?;
         // An update or rollback finds the service enabled, stopped or running as its own flow
@@ -572,6 +578,24 @@ mod tests {
         );
         assert!(matches!(again, Err(ApiError::Locked(_))), "{again:?}");
         assert!(!h.sys.calls().iter().any(|c| c.starts_with("write")));
+    }
+
+    #[test]
+    fn an_encrypted_package_with_a_locked_volume_unlocks_with_the_passphrase() {
+        let (h, result) = encrypted_install(Some("correct horse battery"));
+        result.unwrap();
+        h.sys.reboot();
+        assert_eq!(h.needs_install_passphrase("vault", true), Ok(true));
+        let again = h.handle(
+            1000,
+            nodo_api::Request::InstallService {
+                id: "vault".into(),
+                passphrase: Some(Secret::new("correct horse battery")),
+            },
+        );
+        assert_eq!(again, Ok(Response::Ok));
+        assert!(h.sys.is_mounted(Path::new("/run/nodo/volumes/vault")));
+        assert_eq!(h.needs_install_passphrase("vault", true), Ok(false));
     }
 
     #[test]

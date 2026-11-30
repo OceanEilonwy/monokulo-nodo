@@ -241,7 +241,7 @@ impl<S: System> Helper<S> {
             added: added.iter().map(ToString::to_string).collect(),
             first_install,
             encrypted_storage: encrypted,
-            needs_passphrase: encrypted && !self.sys.exists(&self.volume_location(package)?.file),
+            needs_passphrase: self.needs_install_passphrase(package, encrypted)?,
             bundle,
             data_drive_present,
         };
@@ -351,9 +351,8 @@ impl<S: System> Helper<S> {
         if extras.data_drive && first_install {
             self.choose_data_drive(package)?;
         }
-        if manifest.storage.encrypted
-            && passphrase.is_none()
-            && !self.sys.exists(&self.volume_location(package)?.file)
+        if passphrase.is_none()
+            && self.needs_install_passphrase(package, manifest.storage.encrypted)?
         {
             return Err(ApiError::NeedsConfirmation(format!(
                 "{package} keeps encrypted storage, so installing it needs the device passphrase"
